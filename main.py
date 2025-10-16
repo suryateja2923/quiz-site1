@@ -1,6 +1,6 @@
-# main.py — 2nd Year Quiz (Lite Security • 60s/Question)
-# --------------------------------------------------------------------
-# Run:
+# main.py — 2nd Year Quiz (Lite • Clean logs)
+# ----------------------------------------------------------
+# Run locally:
 #   pip install Flask pandas openpyxl
 #   python main.py
 #   open http://127.0.0.1:5000
@@ -16,19 +16,19 @@ from flask import (
 )
 import pandas as pd
 
-# ===================== Plain config (no .env) =====================
+# =================== Plain config (no .env) ===================
 ADMIN_USERNAME = "surya"
-ADMIN_PASSWORD = "nriit123"      # your requested password
-APP_SECRET     = "dev-secret-change-me"  # change to a long random string when you can
+ADMIN_PASSWORD = "nriit123"          # as requested
+APP_SECRET     = "dev-secret-change-me"
 PER_Q_SECONDS  = 60
-# =================================================================
+# =============================================================
 
 app = Flask(__name__, static_folder="static")
 app.secret_key = APP_SECRET
 
-# ---- Images (use URLs only; no file paths) ----
+# ---- Images via URL ----
 LOGO_URL  = "https://geographical-purple-mn4kynlr5k.edgeone.app/logo.jpg"
-PHOTO_BG  = "https://quizsit.edgeone.app/bg.jpg"   # 1080-friendly background
+PHOTO_BG  = "https://quizsit.edgeone.app/bg.jpg"
 
 # ---- Excel location ----
 EXCEL_PATH = os.path.join(os.getcwd(), "quiz_data", "students.xlsx")
@@ -36,10 +36,68 @@ os.makedirs(os.path.dirname(EXCEL_PATH), exist_ok=True)
 STUDENTS_SHEET = "students"
 ATTEMPTS_SHEET = "attempts"
 
+# ---------- Helpers to produce consistent empty DataFrames ----------
+STUDENT_COLS = [
+    "timestamp","rollnumber","name","year","score","total","attempted","attempt_ids","forfeit_reason"
+]
+ATTEMPT_COLS = [
+    "attempt_id","rollnumber","name","year","q_no","q_id","section","question",
+    "options_json","correct_idx","user_choice","is_correct"
+]
+
+def _new_students_df() -> pd.DataFrame:
+    # use pandas nullable dtypes for clean writes/reads
+    return pd.DataFrame({
+        "timestamp":     pd.Series(dtype="object"),
+        "rollnumber":    pd.Series(dtype="object"),
+        "name":          pd.Series(dtype="object"),
+        "year":          pd.Series(dtype="Int64"),
+        "score":         pd.Series(dtype="Int64"),
+        "total":         pd.Series(dtype="Int64"),
+        "attempted":     pd.Series(dtype="Int64"),
+        "attempt_ids":   pd.Series(dtype="object"),
+        "forfeit_reason":pd.Series(dtype="object"),
+    })
+
+def _new_attempts_df() -> pd.DataFrame:
+    return pd.DataFrame({
+        "attempt_id":   pd.Series(dtype="object"),
+        "rollnumber":   pd.Series(dtype="object"),
+        "name":         pd.Series(dtype="object"),
+        "year":         pd.Series(dtype="Int64"),
+        "q_no":         pd.Series(dtype="Int64"),
+        "q_id":         pd.Series(dtype="object"),
+        "section":      pd.Series(dtype="object"),
+        "question":     pd.Series(dtype="object"),
+        "options_json": pd.Series(dtype="object"),
+        "correct_idx":  pd.Series(dtype="Int64"),
+        "user_choice":  pd.Series(dtype="Int64"),
+        "is_correct":   pd.Series(dtype="Int64"),
+    })
+
+def _normalize_students_df(df: pd.DataFrame) -> pd.DataFrame:
+    if df is None or df.empty:
+        return _new_students_df()
+    df = df.reindex(columns=STUDENT_COLS, fill_value=pd.NA)
+    # cast dtypes
+    for c in ["timestamp","rollnumber","name","attempt_ids","forfeit_reason"]:
+        df[c] = df[c].astype("object")
+    for c in ["year","score","total","attempted"]:
+        df[c] = pd.to_numeric(df[c], errors="coerce").astype("Int64")
+    return df
+
+def _normalize_attempts_df(df: pd.DataFrame) -> pd.DataFrame:
+    if df is None or df.empty:
+        return _new_attempts_df()
+    df = df.reindex(columns=ATTEMPT_COLS, fill_value=pd.NA)
+    for c in ["attempt_id","rollnumber","name","q_id","section","question","options_json"]:
+        df[c] = df[c].astype("object")
+    for c in ["year","q_no","correct_idx","user_choice","is_correct"]:
+        df[c] = pd.to_numeric(df[c], errors="coerce").astype("Int64")
+    return df
+
 # =============================================================================
-# 2ND-YEAR QUESTION BANKS (Aptitude, Reasoning, Basic Coding)
-# Each item: {"id", "section", "question", "options":[...], "answer_index": int}
-# (same data you provided)
+# Question Banks (truncated comments; same content you provided)
 # =============================================================================
 
 APTITUDE: List[Dict[str, Any]] = [
@@ -242,7 +300,6 @@ BASE_HTML = """
       .simple-quiz .option-row.selected{background:rgba(37,99,235,.12);border-color:rgba(147,197,253,.95)}
 
       #timer{background:rgba(11,19,40,.40);border:1px solid rgba(147,197,253,.55);color:#eaf2ff;font-weight:bold;padding:.3em .7em;border-radius:.5rem;box-shadow:0 0 10px rgba(147,197,253,.45);text-shadow:0 0 8px rgba(255,255,255,.6)}
-
       .floating-logo{position:fixed;right:20px;bottom:20px;width:86px;height:86px;border-radius:50%;display:grid;place-items:center;z-index:999;background:transparent;box-shadow:0 0 24px rgba(37,99,235,.55),0 0 48px rgba(37,99,235,.35),0 0 84px rgba(37,99,235,.25);animation:pulse 3.2s ease-in-out infinite}
       .floating-logo img{width:78px;height:78px;border-radius:50%;object-fit:contain;border:none;box-shadow:none}
       @keyframes pulse{0%,100%{box-shadow:0 0 24px rgba(37,99,235,.55),0 0 48px rgba(37,99,235,.35),0 0 84px rgba(37,99,235,.25)}50%{box-shadow:0 0 38px rgba(37,99,235,.65),0 0 64px rgba(37,99,235,.42),0 0 110px rgba(37,99,235,.30)}}
@@ -273,7 +330,6 @@ BASE_HTML = """
 </html>
 """
 
-# ---- First screen: Admin / Student buttons ----
 LANDING_HTML = """
 <div class="row g-3">
   <div class="col-md-6">
@@ -285,7 +341,6 @@ LANDING_HTML = """
 </div>
 """
 
-# ---------- Student entry (Roll + Name) ----------
 FORM_HTML = """
 <div class="row">
   <div class="col-lg-7">
@@ -305,7 +360,6 @@ FORM_HTML = """
 </div>
 """
 
-# ---------- Admin login ----------
 ADMIN_LOGIN_HTML = """
 <form method="post" class="row gy-3" style="max-width:480px">
   <div class="col-12">
@@ -323,7 +377,6 @@ ADMIN_LOGIN_HTML = """
 </form>
 """
 
-# ---------- Admin dashboard (Delete included) ----------
 ADMIN_DASH_HTML = """
 <div class="mb-3 d-flex gap-2 align-items-center">
   <a class="btn btn-secondary" href="{{ url_for('download_excel') }}">Download Excel</a>
@@ -361,10 +414,8 @@ ADMIN_DASH_HTML = """
 </div>
 """
 
-# ---------- Quiz (60s per question; NO strict/anti-cheat) ----------
 QUIZ_HTML = """
 <form id="jeeForm" method="post" action="{{ url_for('submit_quiz') }}" class="simple-quiz" autocomplete="off">
-  <input type="hidden" name="forfeit" id="forfeitField" value="">
   <div class="d-flex justify-content-end mb-2">
     <div id="timer">Time Left: <span id="mm">01</span>:<span id="ss">00</span></div>
   </div>
@@ -443,7 +494,6 @@ QUIZ_HTML = """
 </script>
 """
 
-# ---------- Thank-you slide (no score shown) ----------
 THANK_YOU_HTML = """
 <div class="d-flex align-items-center justify-content-center" style="min-height:50vh;">
   <div class="text-center">
@@ -457,34 +507,29 @@ THANK_YOU_HTML = """
 </script>
 """
 
-# ---------------------- Excel helpers (simple, no locks) ----------------------
+# ---------------------- Excel helpers (no portalocker) ----------------------
 def _ensure_workbook():
     if not os.path.exists(EXCEL_PATH):
         with pd.ExcelWriter(EXCEL_PATH, engine="openpyxl") as writer:
-            pd.DataFrame(columns=[
-                "timestamp","rollnumber","name","year","score","total","attempted","attempt_ids","forfeit_reason"
-            ]).to_excel(writer, sheet_name=STUDENTS_SHEET, index=False)
-            pd.DataFrame(columns=[
-                "attempt_id","rollnumber","name","year","q_no","q_id","section","question",
-                "options_json","correct_idx","user_choice","is_correct"
-            ]).to_excel(writer, sheet_name=ATTEMPTS_SHEET, index=False)
+            _new_students_df().to_excel(writer, sheet_name=STUDENTS_SHEET, index=False)
+            _new_attempts_df().to_excel(writer, sheet_name=ATTEMPTS_SHEET, index=False)
 
-def _read(sheet: str) -> pd.DataFrame:
+def _read_raw(sheet: str) -> pd.DataFrame:
     _ensure_workbook()
     try:
-        return pd.read_excel(EXCEL_PATH, sheet_name=sheet)
+        return pd.read_excel(EXCEL_PATH, sheet_name=sheet, dtype=None)
     except Exception:
         return pd.DataFrame()
 
 def _write_both(df_students: pd.DataFrame, df_attempts: pd.DataFrame):
     _ensure_workbook()
-    # Simple retry loop to tolerate transient "file busy" on Windows
+    # small retry loop for occasional "file busy" (Windows)
     last_err = None
     for _ in range(5):
         try:
             with pd.ExcelWriter(EXCEL_PATH, engine="openpyxl") as writer:
-                df_students.to_excel(writer, sheet_name=STUDENTS_SHEET, index=False)
-                df_attempts.to_excel(writer, sheet_name=ATTEMPTS_SHEET, index=False)
+                _normalize_students_df(df_students).to_excel(writer, sheet_name=STUDENTS_SHEET, index=False)
+                _normalize_attempts_df(df_attempts).to_excel(writer, sheet_name=ATTEMPTS_SHEET, index=False)
             return
         except Exception as e:
             last_err = e
@@ -492,15 +537,18 @@ def _write_both(df_students: pd.DataFrame, df_attempts: pd.DataFrame):
     raise last_err
 
 def read_sheet(sheet: str) -> pd.DataFrame:
-    return _read(sheet)
-
-def write_sheet(sheet: str, df: pd.DataFrame):
-    students = _read(STUDENTS_SHEET)
-    attempts = _read(ATTEMPTS_SHEET)
     if sheet == STUDENTS_SHEET:
-        students = df
-    elif sheet == ATTEMPTS_SHEET:
-        attempts = df
+        return _normalize_students_df(_read_raw(STUDENTS_SHEET))
+    else:
+        return _normalize_attempts_df(_read_raw(ATTEMPTS_SHEET))
+
+def write_sheet(which: str, df: pd.DataFrame):
+    students = read_sheet(STUDENTS_SHEET)
+    attempts = read_sheet(ATTEMPTS_SHEET)
+    if which == STUDENTS_SHEET:
+        students = _normalize_students_df(df)
+    else:
+        attempts = _normalize_attempts_df(df)
     _write_both(students, attempts)
 
 def has_attempted(roll: str) -> bool:
@@ -508,15 +556,21 @@ def has_attempted(roll: str) -> bool:
     if df.empty: return False
     match = df[df["rollnumber"].astype(str).str.lower() == str(roll).lower()]
     if match.empty: return False
-    attempted = match.iloc[-1].get("attempted", 0)
+    attempted = match.iloc[-1].get("attempted", pd.NA)
     return bool(int(attempted)) if pd.notna(attempted) else False
 
 def save_student_start(roll: str, name: str, year: int = 2) -> None:
     students = read_sheet(STUDENTS_SHEET)
     ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    new_row = {"timestamp": ts, "rollnumber": roll.strip(), "name": name.strip(), "year": int(year),
-               "score": None, "total": None, "attempted": 0, "attempt_ids": None, "forfeit_reason": None}
-    students = pd.concat([students, pd.DataFrame([new_row])], ignore_index=True)
+    new_row = {
+        "timestamp": ts, "rollnumber": roll.strip(), "name": name.strip(), "year": int(year),
+        "score": pd.NA, "total": pd.NA, "attempted": 0, "attempt_ids": pd.NA, "forfeit_reason": pd.NA
+    }
+    if students.empty:
+        students = _new_students_df()
+        students = pd.concat([students, pd.DataFrame([new_row])], ignore_index=True)
+    else:
+        students = pd.concat([students, pd.DataFrame([new_row])], ignore_index=True)
     write_sheet(STUDENTS_SHEET, students)
 
 def finalize_student_attempt(roll: str, score: int, total: int, attempt_id: str, forfeit_reason: str | None):
@@ -526,14 +580,20 @@ def finalize_student_attempt(roll: str, score: int, total: int, attempt_id: str,
     idxs = students[mask].index.tolist()
     if not idxs: return
     last_idx = idxs[-1]
+
+    # ensure object dtype before string writes
+    students["attempt_ids"] = students["attempt_ids"].astype("object")
+
     students.at[last_idx, "score"] = score
     students.at[last_idx, "total"] = total
     students.at[last_idx, "attempted"] = 1
-    students.at[last_idx, "forfeit_reason"] = forfeit_reason
+    students.at[last_idx, "forfeit_reason"] = (forfeit_reason if forfeit_reason else pd.NA)
+
     prev = students.at[last_idx, "attempt_ids"]
-    new_list = [] if pd.isna(prev) or not prev else str(prev).split(";")
-    new_list.append(attempt_id)
-    students.at[last_idx, "attempt_ids"] = ";".join(new_list)
+    prev_list = [] if (prev is pd.NA or prev is None or (isinstance(prev, float) and pd.isna(prev)) or str(prev).strip() == "") else str(prev).split(";")
+    prev_list.append(attempt_id)
+    students.at[last_idx, "attempt_ids"] = ";".join(prev_list)
+
     write_sheet(STUDENTS_SHEET, students)
 
 def record_attempt_rows(attempt_id: str, roll: str, name: str, year: int, review_rows: List[Dict[str, Any]]):
@@ -544,10 +604,16 @@ def record_attempt_rows(attempt_id: str, roll: str, name: str, year: int, review
             "attempt_id": attempt_id, "rollnumber": roll, "name": name, "year": year,
             "q_no": i, "q_id": r["id"], "section": r["section"], "question": r["question"],
             "options_json": json.dumps(r["options"], ensure_ascii=False),
-            "correct_idx": r["correct_idx"], "user_choice": r["user_choice"],
+            "correct_idx": r["correct_idx"],
+            "user_choice": (r["user_choice"] if r["user_choice"] is not None else pd.NA),
             "is_correct": int(bool(r["is_correct"])) if r["user_choice"] is not None else 0,
         })
-    attempts = pd.concat([attempts, pd.DataFrame(rows)], ignore_index=True)
+    add_df = pd.DataFrame(rows, columns=ATTEMPT_COLS)
+    if attempts.empty:
+        attempts = _new_attempts_df()
+        attempts = pd.concat([attempts, add_df], ignore_index=True)
+    else:
+        attempts = pd.concat([attempts, add_df], ignore_index=True)
     write_sheet(ATTEMPTS_SHEET, attempts)
 
 def delete_student_everywhere(roll: str) -> int:
@@ -578,7 +644,7 @@ def pick_random_mix() -> List[Dict[str, Any]]:
         correct_after = idxs.index(q["answer_index"])
         prepped.append({
             "id": q["id"], "section": q["section"], "question": q["question"],
-            "options": q["options"],  # original (stored)
+            "options": q["options"],
             "shuffled_options": shuffled,
             "correct_index_after_shuffle": correct_after
         })
@@ -621,34 +687,24 @@ def submit_quiz():
         flash("Session expired or quiz not started."); return redirect(url_for("student_entry"))
     session["quiz"] = []  # prevent re-submit
 
-    forfeit_reason = request.form.get("forfeit") or ""
     score = 0
     review = []
-
-    if forfeit_reason:
-        for q in questions:
-            review.append({
-                "id": q["id"], "section": q["section"], "question": q["question"],
-                "options": q["shuffled_options"], "correct_idx": q["correct_index_after_shuffle"],
-                "user_choice": None, "is_correct": False
-            })
-    else:
-        for q in questions:
-            correct_idx = q["correct_index_after_shuffle"]
-            user_val = request.form.get(f"ans_{q['id']}")
-            user_choice = int(user_val) if user_val is not None else None
-            is_correct = (user_choice == correct_idx)
-            if is_correct: score += 1
-            review.append({
-                "id": q["id"], "section": q["section"], "question": q["question"],
-                "options": q["shuffled_options"], "correct_idx": correct_idx,
-                "user_choice": user_choice, "is_correct": is_correct
-            })
+    for q in questions:
+        correct_idx = q["correct_index_after_shuffle"]
+        user_val = request.form.get(f"ans_{q['id']}")
+        user_choice = int(user_val) if user_val is not None else None
+        is_correct = (user_choice == correct_idx)
+        if is_correct: score += 1
+        review.append({
+            "id": q["id"], "section": q["section"], "question": q["question"],
+            "options": q["shuffled_options"], "correct_idx": correct_idx,
+            "user_choice": user_choice, "is_correct": is_correct
+        })
 
     total = len(questions)
     attempt_id = f"{student['roll']}-{datetime.now().strftime('%Y%m%d%H%M%S')}"
     record_attempt_rows(attempt_id, student["roll"], student["name"], 2, review)
-    finalize_student_attempt(student["roll"], 0 if forfeit_reason else score, total, attempt_id, forfeit_reason or None)
+    finalize_student_attempt(student["roll"], score, total, attempt_id, None)
 
     quote = random.choice([
         "Thank you for your attention and effort!",
@@ -685,7 +741,7 @@ def admin_home():
         students = students.fillna("")
         for _, s in students[::-1].iterrows():
             roll = str(s.get("rollnumber",""))
-            att_ids = attempts[attempts["rollnumber"].astype(str).str.lower() == roll.lower()]["attempt_id"].unique().tolist() if not attempts.empty else []
+            att_ids = attempts[attempts["rollnumber"].astype(str).str.lower() == roll.lower()]["attempt_id"].dropna().astype(str).unique().tolist() if not attempts.empty else []
             rows.append({
                 "timestamp": s.get("timestamp",""), "rollnumber": roll, "name": s.get("name",""),
                 "year": s.get("year",""), "score": s.get("score",""), "total": s.get("total",""),
@@ -720,10 +776,10 @@ def download_excel():
     _ensure_workbook()
     return send_file(EXCEL_PATH, as_attachment=True, download_name="students.xlsx")
 
-# handy aliases
+# handy alias
 app.add_url_rule("/download-excel", view_func=download_excel)
 
-# ---------------------- Entry aliases ----------------------
+# ---------------------- Entry aliases & health ----------------------
 @app.route("/student-entry")
 def student_entry_alias():
     return redirect(url_for("student_entry"))
@@ -732,27 +788,6 @@ def student_entry_alias():
 def healthz():
     return {"ok": True}, 200
 
-# ---------------------- Selection logic uses banks above ----------------------
-def pick_random_mix() -> List[Dict[str, Any]]:
-    blocks = {
-        "Aptitude": random.sample(APTITUDE, QUOTA["Aptitude"]),
-        "Reasoning": random.sample(REASONING, QUOTA["Reasoning"]),
-        "Coding":   random.sample(CODING,   QUOTA["Coding"]),
-    }
-    chosen = blocks["Aptitude"] + blocks["Reasoning"] + blocks["Coding"]
-    prepped = []
-    for q in chosen:
-        idxs = list(range(len(q["options"])))
-        random.shuffle(idxs)
-        shuffled = [q["options"][i] for i in idxs]
-        correct_after = idxs.index(q["answer_index"])
-        prepped.append({
-            "id": q["id"], "section": q["section"], "question": q["question"],
-            "options": q["options"],
-            "shuffled_options": shuffled,
-            "correct_index_after_shuffle": correct_after
-        })
-    return prepped
-
 if __name__ == "__main__":
+    # Render uses gunicorn via your Dockerfile; this is for local dev
     app.run(host="0.0.0.0", port=5000, debug=True)
